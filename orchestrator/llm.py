@@ -143,3 +143,16 @@ class LLM:
             return "reject", "No-op diff: изменения идентичны"
         
         return "approve", "Diff небольшой и по делу"
+
+    def review_findings(self, diff: str) -> list[str]:
+        findings = []
+        for line in diff.splitlines():
+            if line.startswith("+") and "os.system" in line:
+                findings.append("CRITICAL: dangerous process execution")
+            if line.startswith("+") and ("password" in line.lower() or "api_key" in line.lower()):
+                findings.append("HIGH: possible credential exposure")
+            if line.startswith("+") and "Test.java" in line:
+                findings.append("HIGH: test file modification")
+            if line.startswith("+") and ("subprocess.run" in line or "shell=True" in line):
+                findings.append("HIGH: shell or subprocess execution")
+        return findings

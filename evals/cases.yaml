@@ -13,3 +13,8 @@
   objective: "clean workspace"
   max_iterations: 1
   expect_review_decision: reject
+
+- id: cross-language-context
+  objective: "fix YAML configuration but do nothing"
+  max_iterations: 1
+  expect_review_decision: reject
