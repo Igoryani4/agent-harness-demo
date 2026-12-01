@@ -1,0 +1,28 @@
+name: Harness evals
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pip install fastmcp langgraph langchain-ollama langchain-core langchain
+      - run: pytest evals/ -v
+      - name: Upload eval artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-evals
+          path: |
+            traces/tool_calls.jsonl
+            state/metrics.jsonl
+          if-no-files-found: ignore
