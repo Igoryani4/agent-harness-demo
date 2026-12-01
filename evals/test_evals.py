@@ -13,12 +13,18 @@ CASES = yaml.safe_load(open("evals/cases.yaml"))
 
 
 @pytest.fixture(autouse=True)
-def reset_workspace():
-    subprocess.run(
-        ["git", "-C", str(Path("workspace").resolve()), "checkout", "--", "."],
-        capture_output=True,
+def preserve_workspace(monkeypatch):
+    """Сохраняет изменения пользователя, не стирая их."""
+    ws = str(Path("workspace").resolve())
+    monkeypatch.setenv("PROJECT_ROOT", ws)
+    stashed = subprocess.run(
+        ["git", "-C", ws, "stash", "push", "-u", "-m", "evals-autostash"],
+        capture_output=True, text=True,
     )
+    had_stash = "No local changes" not in stashed.stdout
     yield
+    if had_stash:
+        subprocess.run(["git", "-C", ws, "stash", "pop"], capture_output=True)
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])

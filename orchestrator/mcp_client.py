@@ -1,11 +1,9 @@
 from fastmcp import Client
-
+import os
 
 class MCPTools:
-    """Тонкая обёртка над fastmcp.Client. Один клиент на прогон."""
-
-    def __init__(self, url: str = "http://localhost:8000/sse"):
-        self.url = url
+    def __init__(self, url: str | None = None):
+        self.url = url or os.getenv("MCP_URL", "http://localhost:8000/sse")
 
     async def _call(self, name: str, args: dict):
         async with Client(self.url) as client:
