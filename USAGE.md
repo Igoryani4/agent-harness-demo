@@ -87,6 +87,31 @@ python -m orchestrator.graph "описание задачи" --yes
 ./demo.sh
 ```
 
+### Подтверждение через HTTP Approval UI
+
+Граф без `--yes` останавливается на review и печатает `thread_id`.
+Запусти approval-сервер в отдельном терминале:
+
+```bash
+uvicorn orchestrator.approval:app --host 0.0.0.0 --port 8001
+```
+
+Посмотреть pending-diff:
+
+```bash
+curl http://localhost:8001/approvals/<thread_id>
+```
+
+Подтвердить или отклонить:
+
+```bash
+curl -X POST http://localhost:8001/approvals/<thread_id> \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "approve"}'
+```
+
+Значение `decision`: `approve` или `reject`.
+
 ## Примеры задач
 
 Исправить падающий тест:

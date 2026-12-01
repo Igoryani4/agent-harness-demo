@@ -68,6 +68,14 @@ Review findings должны иметь критичность `CRITICAL`, `HIGH
 - Добавлен опциональный GitHub PR-процесс через `GITHUB_TOKEN` и `gh`.
 - CI сохраняет трассы и метрики как артефакты.
 
+### Этап 6. HTTP Approval UI
+
+- Добавлен approval-сервер `orchestrator/approval.py` (Starlette + uvicorn).
+- `GET /approvals/{thread_id}` возвращает pending-diff и комментарий reviewer.
+- `POST /approvals/{thread_id}` с `{"decision": "approve"|"reject"}` возобновляет граф.
+- `run()` без `--yes` останавливается на review и печатает `thread_id` + команды curl.
+- Метрики для HTTP-approval записываются в момент возобновления.
+
 ## Ключевые файлы
 
 - `orchestrator/worktree.py` — создание и удаление worktrees.
@@ -79,6 +87,7 @@ Review findings должны иметь критичность `CRITICAL`, `HIGH
 - `orchestrator/nodes/finalizer.py` — перенос успешного diff.
 - `orchestrator/nodes/cleanup.py` — очистка worktree.
 - `orchestrator/graph.py` — orchestration-граф.
+- `orchestrator/approval.py` — HTTP Approval UI (approve/reject).
 - `evals/` — конфигурационные, worktree, safety и harness-тесты.
 
 ## Проверки
@@ -88,13 +97,13 @@ Review findings должны иметь критичность `CRITICAL`, `HIGH
 - Определён как Python/Docker-проект.
 - Source-корень: `docker/src`.
 - Сборка описана Dockerfile и `docker/requirements.txt`.
-- Локальных pytest-тестов в проекте не обнаружено.
+- Добавлен pytest-oracle: `docker/src/tests/` (utilites и загрузка конфигурации).
 - При отсутствии тестов harness выполняет `compileall` исходников.
 
 Полный набор evals завершается успешно:
 
 ```text
-15 passed
+17 passed
 ```
 
 Дополнительно проверены:

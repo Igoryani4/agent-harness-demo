@@ -141,6 +141,25 @@ python server/mcp_server.py
 python -m orchestrator.graph "fix failing test in workspace" --yes
 ```
 
+### HTTP Approval UI
+
+Вместо CLI-подтверждения можно подтверждать изменения через HTTP-эндпоинты.
+Запусти граф (без `--yes`) — он остановится на review и напечатает `thread_id`,
+затем подними approval-сервер:
+
+```bash
+uvicorn orchestrator.approval:app --host 0.0.0.0 --port 8001
+```
+
+Посмотреть diff и подтвердить/отклонить:
+
+```bash
+curl http://localhost:8001/approvals/<thread_id>
+curl -X POST http://localhost:8001/approvals/<thread_id> \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "approve"}'
+```
+
 ### Evals
 
 ```bash
