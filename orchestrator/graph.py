@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+import time
 
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import Command
@@ -11,25 +12,29 @@ from orchestrator.nodes.coder import coder_node
 from orchestrator.nodes.reviewer import reviewer_node
 from orchestrator.nodes.applier import applier_node
 from orchestrator.nodes.tester import tester_node
+from orchestrator.nodes.finalizer import finalizer_node
+from orchestrator.nodes.cleanup import cleanup_node
+from orchestrator.metrics import record_run
+from orchestrator.nodes.researcher import researcher_node
 
 
 def route_after_review(state: HarnessState) -> str:
     if state["review_decision"] == "approve":
         return "applier"
     if state["iterations"] >= state["max_iterations"]:
-        return END
+        return "cleanup"
     return "coder"
 
 
 def route_after_apply(state: HarnessState) -> str:
-    return "tester" if state["apply_ok"] else END
+    return "tester" if state["apply_ok"] else "cleanup"
 
 
 def route_after_test(state: HarnessState) -> str:
     if state["test_result"].get("passed"):
-        return END
+        return "finalizer"
     if state["iterations"] >= state["max_iterations"]:
-        return END
+        return "cleanup"
     return "coder"
 
 
@@ -41,27 +46,34 @@ def build_graph(checkpointer):
     builder.add_node("reviewer", reviewer_node)
     builder.add_node("applier", applier_node)
     builder.add_node("tester", tester_node)
+    builder.add_node("finalizer", finalizer_node)
+    builder.add_node("cleanup", cleanup_node)
+    builder.add_node("researcher", researcher_node)
 
     builder.add_edge(START, "planner")
-    builder.add_edge("planner", "coder")
+    builder.add_edge("planner", "researcher")
+    builder.add_edge("researcher", "coder")
     builder.add_edge("coder", "reviewer")
     builder.add_conditional_edges(
         "reviewer", route_after_review,
-        {"applier": "applier", "coder": "coder", END: END},
+        {"applier": "applier", "coder": "coder", "cleanup": "cleanup", END: END},
     )
     builder.add_conditional_edges(
         "applier", route_after_apply,
-        {"tester": "tester", END: END},
+        {"tester": "tester", "cleanup": "cleanup", END: END},
     )
     builder.add_conditional_edges(
         "tester", route_after_test,
-        {"coder": "coder", END: END},
+        {"finalizer": "finalizer", "coder": "coder", "cleanup": "cleanup", END: END},
     )
+    builder.add_edge("finalizer", END)
+    builder.add_edge("cleanup", END)
 
     return builder.compile(checkpointer=checkpointer)
 
 
 async def run(objective: str, thread_id: str = "demo-1", auto_approve: bool = False):
+    started_at = time.time()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     async with AsyncSqliteSaver.from_conn_string(str(DB_PATH)) as checkpointer:
@@ -83,6 +95,7 @@ async def run(objective: str, thread_id: str = "demo-1", auto_approve: bool = Fa
                 result = await graph.ainvoke(Command(resume=answer == "y"), config)
 
         print("FINAL:", result)
+        record_run(result, objective, started_at)
         return result
 
 
