@@ -91,8 +91,13 @@ async def run(objective: str, thread_id: str = "demo-1", auto_approve: bool = Fa
             if auto_approve:
                 result = await graph.ainvoke(Command(resume=True), config)
             else:
-                answer = input("Approve? [y/N]: ").strip().lower()
-                result = await graph.ainvoke(Command(resume=answer == "y"), config)
+                print("\nЗапусти approval-сервер:")
+                print("  uvicorn orchestrator.approval:app --port 8001")
+                print("Посмотри diff и подтверди/отклони:")
+                print(f"  GET  http://localhost:8001/approvals/{thread_id}")
+                print(f'  POST http://localhost:8001/approvals/{thread_id} {{"decision": "approve"}}')
+                # График остановлен; возобновляется через HTTP UI (метрики пишет POST).
+                return result
 
         print("FINAL:", result)
         record_run(result, objective, started_at)
