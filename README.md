@@ -1,62 +1,184 @@
-# Agent Harness Demo (S2I AI Developer)
+# Agent Harness Demo
 
-Минимальный, но рабочий harness для coding-агентов: MCP-инструменты +
-LangGraph-оркестратор с human-approval gate, Docker-sandbox для тестов
-и SQLite-checkpoint.
+Многоагентный coding harness для подготовки, проверки и безопасного применения
+изменений в реальных проектах.
+
+Harness связывает LangGraph, MCP-tools, Git worktree, Docker sandbox,
+человеческое подтверждение, SQLite checkpoint и eval-наборы.
 
 ## Архитектура
 
-    planner ──▶ coder ──▶ reviewer ──▶ applier ──▶ tester
-                  ▲          │           │           │
-                  │          │           │           │
-                  │      interrupt()  git apply  run_tests
-                  │      (human)                   (Docker)
-                  └──────────┴───────────────────────┘
-                          retry при fail
+```text
+planner
+  -> researcher
+  -> coder
+  -> reviewer
+  -> applier
+  -> tester
+  -> finalizer
+  -> cleanup
+```
 
-- **Brain**: LLM (live) или детерминированный fallback (без ключей).
-- **Hands**: MCP-сервер с tools `read_file`, `git_diff`, `run_tests`.
-- **Orchestrator**: LangGraph StateGraph, conditional edges, `interrupt()`.
-- **State**: `AsyncSqliteSaver` — переживает паузу и перезапуск.
-- **Sandbox**: `docker run --network=none --read-only`.
-- **Traces**: `traces/tool_calls.jsonl` — каждый tool call.
-- **Evals**: 3 pytest-кейса.
+- **Planner** создаёт план и отдельный Git worktree.
+- **Researcher** собирает релевантный контекст проекта.
+- **Coder** предлагает unified diff, но не изменяет файлы напрямую.
+- **Reviewer** проверяет diff и возвращает решение с structured findings.
+- **Applier** применяет только одобренный diff внутри worktree.
+- **Tester** запускает тесты или compile-проверку в изолированном Docker-контейнере.
+- **Finalizer** переносит успешный diff в основной репозиторий.
+- **Cleanup** удаляет временный worktree при stop, reject или ошибке.
+
+Human-in-the-loop gate остановит граф перед применением изменений.
+
+## Основные возможности
+
+### Изоляция задач
+
+- Отдельный Git worktree создаётся для каждой задачи.
+- Основной workspace не изменяется до прохождения тестов.
+- Временные worktree удаляются после успешной финализации или остановки.
+- Поддерживается вложенный Git-репозиторий внутри `workspace/`.
+
+### Контекст проекта
+
+- Поиск контекста по Java, Python, Kotlin, JavaScript, XML, YAML и Markdown.
+- Загрузка проектных правил из `AGENTS.md`.
+- Загрузка Maven-конфигурации для Java-проектов.
+- Researcher собирает файлы, связанные с objective.
+
+### Безопасность
+
+- Coder не имеет прямого write-tool.
+- Diff проверяется на опасные операции и no-op изменения.
+- Запрещено изменение тестовых файлов.
+- Проверяются относительные пути и traversal через `..`.
+- SHA-256 хеш diff блокирует применение изменённого после review патча.
+- MCP `read_file` ограничивает чтение workspace.
+- `git_diff` работает только с repository root.
+- Тесты запускаются с `--network=none`, `--read-only` и ограничениями ресурсов.
+
+### Тестирование
+
+- Java-проекты определяются через `pom.xml`.
+- Python-проекты запускают обнаруженные pytest-тесты.
+- Для Python-проекта без тестов выполняется `compileall`.
+- Результат теста и длительность сохраняются в состоянии и metrics-файле.
+
+### Состояние и наблюдаемость
+
+- `AsyncSqliteSaver` сохраняет checkpoint LangGraph-графа.
+- MCP tool calls сохраняются в `traces/tool_calls.jsonl`.
+- Run-метрики сохраняются в `state/metrics.jsonl`.
+- GitHub Actions запускает evals для push и pull request.
+- CI публикует traces и metrics как артефакты.
+
+### GitHub-интеграция
+
+Модуль [orchestrator/github.py](./orchestrator/github.py) поддерживает:
+
+- создание ветки;
+- commit изменений;
+- push в origin;
+- создание GitHub Pull Request через `gh`;
+- обязательное наличие `GITHUB_TOKEN`.
+
+Автоматический merge не выполняется.
+
+## Реальный проект: Dictophone-Prepare
+
+В [workspace/Dictophone-Prepare](./workspace/Dictophone-Prepare/) адаптирован
+Python/Docker-проект:
+
+- Source-корень: `docker/src`;
+- Зависимости: `docker/requirements.txt`;
+- Сборка: `docker/Dockerfile`;
+- Docker Compose: `docker/docker-compose.yml`;
+- Точка входа: `docker/src/DictPrepare.py`;
+- Локальных pytest-тестов в копии проекта не обнаружено.
+- Если тесты отсутствуют, используется compile-проверка всех Python-файлов.
+
+Проект не содержит тестового oracle для автоматического coding-fix.
+Для полноценного agent-eval следует добавить pytest-тесты или unit-кейсы.
+
+## Конфигурация
+
+```bash
+export MCP_URL=http://localhost:8000/sse
+export SQLITE_PATH=state/harness.db
+export PROJECT_ROOT=/absolute/path/to/project
+export LLM_PROVIDER=ollama
+export OLLAMA_BASE_URL=http://localhost:11434
+export OLLAMA_MODEL=qwen2.5-coder:1.5b
+```
+
+Поддерживаются LLM Ollama и детерминированный fallback без ключей.
+
+Для GitHub PR:
+
+```bash
+export GITHUB_TOKEN=...
+```
+
+Не добавляйте `.env`, credentials, private keys и токены в workspace или код.
 
 ## Запуск
 
-    # 1. MCP-сервер (терминал 1)
-    python server/mcp_server.py
+### Локальный MCP-сервер
 
-    # 2. End-to-end (терминал 2)
-    ./demo.sh
+```bash
+python server/mcp_server.py
+```
 
-    # 3. Evals
-    pytest evals/ -v
+### End-to-end harness
 
-## Что демонстрирует (для интервью)
+```bash
+./demo.sh
+```
 
-| Пункт опросника | Артефакт |
-|---|---|
-| 1.1–1.2 Harness Engineering | `orchestrator/graph.py` |
-| 2.2–2.3 Агенты, оркестрация | planner/coder/reviewer/tester |
-| 3.4 MCP | `server/mcp_server.py`, 3 tools |
-| 4.2 AGENTS.md | `AGENTS.md` |
-| 6.4 Безопасность | interrupt-gate, sandbox, path-guard |
-| 7.3–7.4 Evals, AI CI/CD | `evals/`, `traces/` |
+Для автоматического подтверждения:
 
-## Безопасность (least privilege)
+```bash
+python -m orchestrator.graph "fix failing test in workspace" --yes
+```
 
-- Coder **не имеет write-tool** — только предлагает diff.
-- Applier применяет diff **только после `review_decision == "approve"`**.
-- `git apply --check` перед применением; отказ на грязный workspace.
-- `git_diff` repo-scoped: `ERROR: workspace is not the repo root`.
-- `read_file` path-guarded: отказ на `../`.
-- `run_tests` — `--network=none`, `--read-only`, лимиты CPU/RAM.
+### Evals
 
-## Live-LLM
+```bash
+pytest evals/ -v
+```
 
-Без ключей работает fallback (детерминированный).
-Для live-режима:
+Последний набор содержит проверки конфигурации, worktree, safety, reviewer,
+исследователя, metrics и GitHub-интеграции.
 
-    export LLM_API_KEY=...
-    export LLM_PROVIDER=openai   # или anthropic, deepseek
+### Docker-образы для sandbox
+
+```bash
+docker build -t harness-sandbox:latest ./sandbox
+docker build -t harness-java-sandbox:latest -f sandbox/java.Dockerfile sandbox/
+```
+
+### Docker Compose
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+## Контракты многоагентной системы
+
+| Роль | Разрешено | Запрещено |
+|---|---|---|
+| Planner | Планировать задачу и создавать worktree | Менять файлы |
+| Researcher | Читать и собирать контекст | Предлагать patch |
+| Coder | Предлагать unified diff | Применять изменения |
+| Reviewer | Решать approve/reject и формировать findings | Изменять diff |
+| Applier | Применять одобренный diff в worktree | Изменять основной workspace |
+| Tester | Запускать изолированные проверки | Менять исходники |
+| Finalizer | Переносить только прошедший тесты diff | Переносить rejected/failing diff |
+
+## Этапы реализации
+
+- [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) — статус всех этапов.
+- [Implementation_plan.md](./Implementation_plan.md) — исходный план.
+- [Plan_multi_agents.md](./Plan_multi_agents.md) — многоагентная схема.
+- [Next_steps.md](./Next_steps.md) — варианты enterprise-интеграции.
